@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Graph Query System</title>
+
+<!-- vis.js network -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/vis-network/9.1.9/standalone/umd/vis-network.min.js"></script>
+<link  href="https://cdnjs.cloudflare.com/ajax/libs/vis-network/9.1.9/standalone/umd/vis-network.min.css" rel="stylesheet"/>
+
+<!-- marked.js for markdown rendering -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
+
+<style>
+  /* ─── Reset & base ─────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: #0f1117;
+    color: #e2e8f0;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ─── Top bar ───────────────────────────────────────────────── */
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 20px;
+    background: #1a1d27;
+    border-bottom: 1px solid #2d3148;
+    flex-shrink: 0;
+  }
+  .topbar h1 { font-size: 15px; font-weight: 600; color: #a5b4fc; }
+  .topbar span { font-size: 12px; color: #64748b; }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #ef4444; flex-shrink: 0;
+  }
+  .status-dot.ok { background: #22c55e; }
+
+  /* ─── Main layout ───────────────────────────────────────────── */
+  .main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ─── Graph panel ───────────────────────────────────────────── */
+  .graph-panel {
+    flex: 1;
+    position: relative;
+    background: #0d0f1a;
+  }
+  #graph-container {
+    width: 100%; height: 100%;
+  }
+  .graph-toolbar {
+    position: absolute;
+    top: 12px; left: 12px;
+    display: flex;
+    gap: 8px;
+    z-index: 10;
+  }
+  .graph-toolbar button {
+    background: #1e2235;
+    border: 1px solid #2d3148;
+    color: #a5b4fc;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .graph-toolbar button:hover { background: #2d3148; }
+  .graph-toolbar input {
+    background: #1e2235;
+    border: 1px solid #2d3148;
+    color: #e2e8f0;
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    width: 180px;
+    outline: none;
+  }
+  .graph-toolbar input:focus { border-color: #6366f1; }
+
+  /* ─── Legend ────────────────────────────────────────────────── */
+  .legend {
+    position: absolute;
+    bottom: 12px; left: 12px;
+    background: rgba(26, 29, 39, 0.92);
+    border: 1px solid #2d3148;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 11px;
+    z-index: 10;
+  }
+  .legend-title { color: #94a3b8; margin-bottom: 6px; font-weight: 600; }
+  .legend-item { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; color: #cbd5e1; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+  /* ─── Node detail panel ─────────────────────────────────────── */
+  .node-detail {
+    position: absolute;
+    top: 12px; right: 12px;
+    width: 260px;
+    background: rgba(26, 29, 39, 0.96);
+    border: 1px solid #2d3148;
+    border-radius: 10px;
+    padding: 14px;
+    font-size: 12px;
+    z-index: 10;
+    display: none;
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+  .node-detail.visible { display: block; }
+  .node-detail h3 { color: #a5b4fc; font-size: 13px; margin-bottom: 10px; }
+  .node-detail .close-btn {
+    position: absolute; top: 10px; right: 10px;
+    background: none; border: none; color: #64748b;
+    font-size: 16px; cursor: pointer; line-height: 1;
+  }
+  .node-detail .close-btn:hover { color: #e2e8f0; }
+  .prop-row { display: flex; gap: 6px; margin-bottom: 4px; line-height: 1.4; }
+  .prop-key { color: #64748b; flex-shrink: 0; min-width: 80px; }
+  .prop-val { color: #e2e8f0; word-break: break-all; }
+  .expand-btn {
+    margin-top: 10px;
+    width: 100%;
+    background: #4f46e5;
+    border: none;
+    color: white;
+    padding: 7px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .expand-btn:hover { background: #6366f1; }
+
+  /* ─── Chat panel ────────────────────────────────────────────── */
+  .chat-panel {
+    width: 400px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    background: #13151f;
+    border-left: 1px solid #2d3148;
+  }
+  .chat-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid #2d3148;
+    font-size: 13px;
+    font-weight: 600;
+    color: #a5b4fc;
+    flex-shrink: 0;
+  }
+  .chat-header span { display: block; font-size: 11px; font-weight: 400; color: #64748b; margin-top: 2px; }
+
+  .chat-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    scroll-behavior: smooth;
+  }
+  .chat-messages::-webkit-scrollbar { width: 4px; }
+  .chat-messages::-webkit-scrollbar-track { background: transparent; }
+  .chat-messages::-webkit-scrollbar-thumb { background: #2d3148; border-radius: 2px; }
+
+  .msg { display: flex; flex-direction: column; gap: 4px; }
+  .msg-user .bubble {
+    align-self: flex-end;
+    background: #4f46e5;
+    color: white;
+    padding: 9px 13px;
+    border-radius: 12px 12px 2px 12px;
+    font-size: 13px;
+    max-width: 90%;
+    line-height: 1.5;
+  }
+  .msg-assistant .bubble {
+    align-self: flex-start;
+    background: #1e2235;
+    border: 1px solid #2d3148;
+    color: #e2e8f0;
+    padding: 10px 13px;
+    border-radius: 2px 12px 12px 12px;
+    font-size: 13px;
+    max-width: 100%;
+    line-height: 1.6;
+  }
+  .msg-assistant .bubble p { margin-bottom: 6px; }
+  .msg-assistant .bubble p:last-child { margin-bottom: 0; }
+  .msg-assistant .bubble ul { padding-left: 18px; margin-bottom: 6px; }
+  .msg-assistant .bubble strong { color: #a5b4fc; }
+
+  .sql-block {
+    margin-top: 8px;
+    background: #0d0f1a;
+    border: 1px solid #2d3148;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .sql-block-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 5px 10px;
+    background: #1a1d27;
+    font-size: 10px;
+    color: #64748b;
+    cursor: pointer;
+    user-select: none;
+  }
+  .sql-block-header:hover { background: #22263a; }
+  .sql-code {
+    font-family: "Fira Code", "Cascadia Code", monospace;
+    font-size: 11px;
+    color: #93c5fd;
+    padding: 10px;
+    overflow-x: auto;
+    white-space: pre;
+    display: none;
+  }
+  .sql-code.open { display: block; }
+
+  .results-table-wrap {
+    margin-top: 8px;
+    overflow-x: auto;
+    border-radius: 6px;
+    border: 1px solid #2d3148;
+  }
+  .results-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  .results-table th {
+    background: #1a1d27;
+    color: #94a3b8;
+    text-align: left;
+    padding: 5px 8px;
+    white-space: nowrap;
+    border-bottom: 1px solid #2d3148;
+  }
+  .results-table td {
+    color: #cbd5e1;
+    padding: 4px 8px;
+    border-bottom: 1px solid #1a1d27;
+    white-space: nowrap;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .results-table tr:last-child td { border-bottom: none; }
+  .results-table tr:nth-child(even) td { background: #0d0f1a; }
+
+  .show-results-btn {
+    margin-top: 6px;
+    background: none;
+    border: 1px solid #2d3148;
+    color: #64748b;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 5px;
+    cursor: pointer;
+  }
+  .show-results-btn:hover { color: #a5b4fc; border-color: #4f46e5; }
+
+  .typing-indicator {
+    display: flex;
+    gap: 4px;
+    padding: 10px 13px;
+    background: #1e2235;
+    border: 1px solid #2d3148;
+    border-radius: 2px 12px 12px 12px;
+    align-self: flex-start;
+    width: fit-content;
+  }
+  .typing-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: #64748b;
+    animation: bounce 1.2s infinite;
+  }
+  .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+  .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes bounce {
+    0%, 60%, 100% { transform: translateY(0); }
+    30% { transform: translateY(-5px); }
+  }
+
+  /* ─── Chat input ────────────────────────────────────────────── */
+  .chat-input-area {
+    padding: 14px 16px;
+    border-top: 1px solid #2d3148;
+    flex-shrink: 0;
+  }
+  .chat-input-wrap {
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+  }
+  #chat-input {
+    flex: 1;
+    background: #1e2235;
+    border: 1px solid #2d3148;
+    color: #e2e8f0;
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    resize: none;
+    height: 40px;
+    max-height: 120px;
+    overflow-y: auto;
+    outline: none;
+    font-family: inherit;
+    line-height: 1.4;
+    transition: border-color 0.15s;
+  }
+  #chat-input:focus { border-color: #6366f1; }
+  #send-btn {
+    background: #4f46e5;
+    border: none;
+    color: white;
+    width: 38px; height: 38px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.15s;
+  }
+  #send-btn:hover { background: #6366f1; }
+  #send-btn:disabled { background: #2d3148; color: #4b5563; cursor: not-allowed; }
+
+  .example-queries {
+    margin-top: 10px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .example-q {
+    font-size: 11px;
+    background: #1a1d27;
+    border: 1px solid #2d3148;
+    color: #94a3b8;
+    padding: 4px 9px;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .example-q:hover { background: #2d3148; color: #a5b4fc; border-color: #4f46e5; }
+
+  /* ─── Loading overlay ───────────────────────────────────────── */
+  .loading-overlay {
+    position: fixed; inset: 0;
+    background: rgba(15, 17, 23, 0.9);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    gap: 14px;
+  }
+  .loading-overlay.hidden { display: none; }
+  .spinner {
+    width: 36px; height: 36px;
+    border: 3px solid #2d3148;
+    border-top-color: #6366f1;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-text { color: #94a3b8; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div class="loading-overlay" id="loading-overlay">
+  <div class="spinner"></div>
+  <div class="loading-text" id="loading-text">Loading graph…</div>
+</div>
+
+<!-- Top bar -->
+<div class="topbar">
+  <div class="status-dot" id="status-dot"></div>
+  <h1>Graph Query System</h1>
+  <span id="graph-stats">—</span>
+</div>
+
+<!-- Main -->
+<div class="main">
+
+  <!-- Graph panel -->
+  <div class="graph-panel">
+    <div class="graph-toolbar">
+      <button onclick="resetGraph()">↺ Reset</button>
+      <button onclick="fitGraph()">⤢ Fit</button>
+      <input id="search-input" placeholder="Search nodes…" oninput="searchNodes(this.value)"/>
+    </div>
+
+    <div id="graph-container"></div>
+
+    <!-- Legend -->
+    <div class="legend">
+      <div class="legend-title">Node Types</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#4A90D9"></div> Sales Order</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#7AB3E8"></div> SO Item</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#E8A838"></div> Billing Doc</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#F0C570"></div> Billing Item</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#5DBE6E"></div> Delivery</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#C97CC4"></div> Journal Entry</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#E87575"></div> Payment</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#5EC8C8"></div> Business Partner</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#F0A060"></div> Product</div>
+    </div>
+
+    <!-- Node detail -->
+    <div class="node-detail" id="node-detail">
+      <button class="close-btn" onclick="closeNodeDetail()">×</button>
+      <h3 id="nd-title">Node</h3>
+      <div id="nd-props"></div>
+      <button class="expand-btn" id="expand-btn" onclick="expandNode()">Expand Neighbors</button>
+    </div>
+  </div>
+
+  <!-- Chat panel -->
+  <div class="chat-panel">
+    <div class="chat-header">
+      Ask the Data
+      <span>Natural language queries over the business dataset</span>
+    </div>
+    <div class="chat-messages" id="chat-messages">
+      <div class="msg msg-assistant">
+        <div class="bubble">
+          <strong>Hello!</strong> I can answer questions about your sales, billing, delivery, and payment data.<br><br>
+          Try asking about billing documents, sales order flows, customer payments, or product information.
+        </div>
+      </div>
+    </div>
+    <div class="chat-input-area">
+      <div class="chat-input-wrap">
+        <textarea id="chat-input" placeholder="Ask a question about the data…" rows="1"></textarea>
+        <button id="send-btn" onclick="sendQuery()">↑</button>
+      </div>
+      <div class="example-queries">
+        <div class="example-q" onclick="setQuery(this)">Products with most billing docs</div>
+        <div class="example-q" onclick="setQuery(this)">Trace billing doc 90504248</div>
+        <div class="example-q" onclick="setQuery(this)">Orders delivered but not billed</div>
+        <div class="example-q" onclick="setQuery(this)">Top customers by revenue</div>
+        <div class="example-q" onclick="setQuery(this)">Outstanding payments</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── Config ──────────────────────────────────────────────────────────────────
+const API = window.location.origin;
+
+// ─── Graph state ─────────────────────────────────────────────────────────────
+let network = null;
+let allNodes = new vis.DataSet();
+let allEdges = new vis.DataSet();
+let selectedNodeId = null;
+let fullGraphData = null;
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+async function init() {
+  await checkHealth();
+  await loadGraph();
+}
+
+async function checkHealth() {
+  try {
+    const r = await fetch(`${API}/api/health`);
+    const d = await r.json();
+    const dot = document.getElementById('status-dot');
+    if (d.db_exists && d.api_key_configured) {
+      dot.classList.add('ok');
+    }
+  } catch {}
+}
+
+async function loadGraph() {
+  try {
+    setLoading(true, 'Loading graph…');
+    const r = await fetch(`${API}/api/graph`);
+    if (!r.ok) throw new Error(await r.text());
+    const data = await r.json();
+    fullGraphData = data;
+    renderGraph(data);
+    document.getElementById('graph-stats').textContent =
+      `${data.nodes.length} nodes · ${data.edges.length} edges`;
+  } catch (e) {
+    setLoading(false);
+    showSystemMessage(`Failed to load graph: ${e.message}`);
+  } finally {
+    setLoading(false);
+  }
+}
+
+function renderGraph(data) {
+  allNodes = new vis.DataSet(data.nodes);
+  allEdges = new vis.DataSet(data.edges);
+
+  const container = document.getElementById('graph-container');
+  const options = {
+    nodes: {
+      font: { color: '#e2e8f0', size: 11, face: '-apple-system, sans-serif' },
+      borderWidth: 1.5,
+      borderWidthSelected: 3,
+      size: 18,
+    },
+    edges: {
+      font: { color: '#64748b', size: 10, align: 'middle', background: 'rgba(13,15,26,0.7)' },
+      color: { color: '#2d3148', highlight: '#6366f1', hover: '#4f46e5' },
+      smooth: { type: 'continuous' },
+      arrows: { to: { scaleFactor: 0.6 } },
+      width: 1.5,
+    },
+    layout: {
+      improvedLayout: true,
+    },
+    physics: {
+      enabled: true,
+      forceAtlas2Based: {
+        gravitationalConstant: -40,
+        centralGravity: 0.005,
+        springLength: 120,
+        springConstant: 0.08,
+        damping: 0.6,
+      },
+      solver: 'forceAtlas2Based',
+      stabilization: { iterations: 150, updateInterval: 25 },
+    },
+    interaction: {
+      hover: true,
+      tooltipDelay: 100,
+      hideEdgesOnDrag: true,
+    },
+    background: { color: 'transparent' },
+  };
+
+  if (network) { network.destroy(); }
+  network = new vis.Network(container, { nodes: allNodes, edges: allEdges }, options);
+
+  network.on('click', (params) => {
+    if (params.nodes.length > 0) {
+      showNodeDetail(params.nodes[0]);
+    } else {
+      closeNodeDetail();
+    }
+  });
+
+  network.on('stabilizationIterationsDone', () => {
+    network.setOptions({ physics: { enabled: false } });
+  });
+}
+
+function mergeGraphData(data) {
+  // Merge new nodes/edges without duplicating
+  data.nodes.forEach(n => { if (!allNodes.get(n.id)) allNodes.add(n); });
+  data.edges.forEach(e => { if (!allEdges.get(e.id)) allEdges.add(e); });
+  document.getElementById('graph-stats').textContent =
+    `${allNodes.length} nodes · ${allEdges.length} edges`;
+}
+
+// ─── Node detail ──────────────────────────────────────────────────────────────
+function showNodeDetail(nodeId) {
+  selectedNodeId = nodeId;
+  const node = allNodes.get(nodeId);
+  if (!node) return;
+
+  document.getElementById('nd-title').textContent = node.label || nodeId;
+  const props = document.getElementById('nd-props');
+  props.innerHTML = '';
+  const data = node.data || {};
+  const skip = new Set(['label', 'type', 'title']);
+  for (const [k, v] of Object.entries(data)) {
+    if (skip.has(k) || !v || v === 'None') continue;
+    const row = document.createElement('div');
+    row.className = 'prop-row';
+    row.innerHTML = `<span class="prop-key">${k.replace(/_/g,' ')}</span><span class="prop-val">${v}</span>`;
+    props.appendChild(row);
+  }
+  if (!props.children.length) {
+    props.innerHTML = `<div class="prop-row"><span class="prop-val" style="color:#64748b">No metadata</span></div>`;
+  }
+  document.getElementById('node-detail').classList.add('visible');
+}
+
+function closeNodeDetail() {
+  document.getElementById('node-detail').classList.remove('visible');
+  selectedNodeId = null;
+}
+
+async function expandNode() {
+  if (!selectedNodeId) return;
+  try {
+    setLoading(true, 'Expanding node…');
+    const r = await fetch(`${API}/api/graph/node/${encodeURIComponent(selectedNodeId)}?depth=1`);
+    const data = await r.json();
+    mergeGraphData(data);
+    network.setOptions({ physics: { enabled: true } });
+    setTimeout(() => network.setOptions({ physics: { enabled: false } }), 2000);
+  } catch (e) {
+    showSystemMessage(`Expand failed: ${e.message}`);
+  } finally {
+    setLoading(false);
+  }
+}
+
+// ─── Search ───────────────────────────────────────────────────────────────────
+let searchTimeout = null;
+async function searchNodes(q) {
+  clearTimeout(searchTimeout);
+  if (!q.trim()) { resetHighlight(); return; }
+  searchTimeout = setTimeout(async () => {
+    try {
+      const r = await fetch(`${API}/api/graph/search?q=${encodeURIComponent(q)}`);
+      const matches = await r.json();
+      if (matches.length > 0) {
+        const ids = matches.map(m => m.id).filter(id => allNodes.get(id));
+        if (ids.length) {
+          network.selectNodes(ids);
+          network.focus(ids[0], { scale: 1.2, animation: { duration: 500 } });
+        }
+      }
+    } catch {}
+  }, 300);
+}
+
+function resetHighlight() { network && network.unselectAll(); }
+function resetGraph() { fullGraphData && renderGraph(fullGraphData); }
+function fitGraph() { network && network.fit({ animation: { duration: 500 } }); }
+
+// ─── Chat ─────────────────────────────────────────────────────────────────────
+let isQuerying = false;
+
+function setQuery(el) {
+  document.getElementById('chat-input').value = el.textContent;
+  document.getElementById('chat-input').focus();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const inp = document.getElementById('chat-input');
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendQuery();
+    }
+  });
+  inp.addEventListener('input', () => {
+    inp.style.height = 'auto';
+    inp.style.height = Math.min(inp.scrollHeight, 120) + 'px';
+  });
+  init();
+});
+
+async function sendQuery() {
+  if (isQuerying) return;
+  const input = document.getElementById('chat-input');
+  const question = input.value.trim();
+  if (!question) return;
+
+  input.value = '';
+  input.style.height = '40px';
+  isQuerying = true;
+  document.getElementById('send-btn').disabled = true;
+
+  appendMessage('user', question);
+  const typingId = appendTyping();
+
+  try {
+    const r = await fetch(`${API}/api/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question }),
+    });
+    const data = await r.json();
+    removeTyping(typingId);
+    appendAssistantMessage(data);
+  } catch (e) {
+    removeTyping(typingId);
+    showSystemMessage(`Request failed: ${e.message}`);
+  } finally {
+    isQuerying = false;
+    document.getElementById('send-btn').disabled = false;
+  }
+}
+
+function appendMessage(role, text) {
+  const msgs = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = `msg msg-${role}`;
+  div.innerHTML = `<div class="bubble">${escapeHtml(text)}</div>`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  return div;
+}
+
+function appendAssistantMessage(data) {
+  const msgs = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = 'msg msg-assistant';
+
+  // Answer text (render markdown)
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.innerHTML = marked.parse(data.answer || '(no answer)');
+  div.appendChild(bubble);
+
+  // SQL block (collapsible)
+  if (data.sql) {
+    const sqlBlock = document.createElement('div');
+    sqlBlock.className = 'sql-block';
+    const sqlId = 'sql-' + Date.now();
+    sqlBlock.innerHTML = `
+      <div class="sql-block-header" onclick="toggleSql('${sqlId}')">
+        <span>SQL Query</span><span>▸ show</span>
+      </div>
+      <pre class="sql-code" id="${sqlId}">${escapeHtml(data.sql)}</pre>
+    `;
+    bubble.appendChild(sqlBlock);
+  }
+
+  // Results table
+  if (data.results && data.results.length > 0) {
+    const showBtn = document.createElement('button');
+    showBtn.className = 'show-results-btn';
+    const tblId = 'tbl-' + Date.now();
+    showBtn.textContent = `Show ${data.results.length} row(s)`;
+    showBtn.onclick = () => {
+      const existing = document.getElementById(tblId);
+      if (existing) { existing.remove(); showBtn.textContent = `Show ${data.results.length} row(s)`; return; }
+      showBtn.textContent = 'Hide results';
+      const wrap = document.createElement('div');
+      wrap.id = tblId;
+      wrap.className = 'results-table-wrap';
+      wrap.appendChild(buildTable(data.results));
+      bubble.insertBefore(wrap, showBtn);
+      msgs.scrollTop = msgs.scrollHeight;
+    };
+    bubble.appendChild(showBtn);
+  }
+
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function buildTable(rows) {
+  const cols = Object.keys(rows[0]);
+  const tbl = document.createElement('table');
+  tbl.className = 'results-table';
+  tbl.innerHTML = `<thead><tr>${cols.map(c => `<th>${c.replace(/_/g,' ')}</th>`).join('')}</tr></thead>`;
+  const tbody = document.createElement('tbody');
+  rows.slice(0, 30).forEach(row => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = cols.map(c => `<td title="${escapeHtml(String(row[c]??''))}">${escapeHtml(String(row[c]??''))}</td>`).join('');
+    tbody.appendChild(tr);
+  });
+  tbl.appendChild(tbody);
+  return tbl;
+}
+
+function toggleSql(id) {
+  const el = document.getElementById(id);
+  const btn = el.previousElementSibling.querySelector('span:last-child');
+  el.classList.toggle('open');
+  btn.textContent = el.classList.contains('open') ? '▾ hide' : '▸ show';
+}
+
+function appendTyping() {
+  const msgs = document.getElementById('chat-messages');
+  const id = 'typing-' + Date.now();
+  const div = document.createElement('div');
+  div.id = id;
+  div.className = 'msg msg-assistant';
+  div.innerHTML = `<div class="typing-indicator">
+    <div class="typing-dot"></div>
+    <div class="typing-dot"></div>
+    <div class="typing-dot"></div>
+  </div>`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  return id;
+}
+
+function removeTyping(id) {
+  const el = document.getElementById(id);
+  if (el) el.remove();
+}
+
+function showSystemMessage(text) {
+  const msgs = document.getElementById('chat-messages');
+  const div = document.createElement('div');
+  div.className = 'msg msg-assistant';
+  div.innerHTML = `<div class="bubble" style="border-color:#ef4444;color:#fca5a5">${escapeHtml(text)}</div>`;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+// ─── Utilities ────────────────────────────────────────────────────────────────
+function setLoading(show, text = 'Loading…') {
+  const el = document.getElementById('loading-overlay');
+  document.getElementById('loading-text').textContent = text;
+  el.classList.toggle('hidden', !show);
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;');
+}
+</script>
+</body>
+</html>
